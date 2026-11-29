@@ -1,32 +1,14 @@
-import type { LucidEvolution, Network, OutRef, UTxO } from '@lucid-evolution/lucid';
-import { fromText, toHex } from '@lucid-evolution/lucid';
-import type {
-  SystemParams,
-  IAssetOutput,
-  CollateralAssetOutput,
-  StabilityPoolContent,
-  GovDatum,
-  RobDatum,
-} from '@indigo-labs/indigo-sdk';
+import type { LucidEvolution, OutRef, UTxO } from '@lucid-evolution/lucid';
+import { fromText, paymentCredentialOf, toHex } from '@lucid-evolution/lucid';
+import type { SystemParams, CollateralAssetOutput, RobDatum } from '@indigo-labs/indigo-sdk';
 import {
-  fromSystemParamsAsset,
-  createScriptAddress,
   getInlineDatumOrThrow,
-  parseIAssetDatumOrThrow,
-  parseCollateralAssetDatumOrThrow,
-  parseStabilityPoolDatumOrThrow,
-  parseGovDatumOrThrow,
   parseRobDatumOrThrow,
-  parseSnapshotEpochToScaleToSumDatumOrThrow,
-  mkStabilityPoolAddr,
+  findInterestOracle,
 } from '@indigo-labs/indigo-sdk';
 import type { AssetClass } from '@indigo-labs/cardano-offchain-common';
-import {
-  adaAssetClass,
-  assetClassToUnit,
-  isSameAssetClass,
-  assetClassValueOf,
-} from '@indigo-labs/cardano-offchain-common';
+import { adaAssetClass, assetClassToUnit } from '@indigo-labs/cardano-offchain-common';
+import { getIndexerClient } from './indexer-client.js';
 
 /**
  * v3 on-chain finder helpers.
@@ -45,69 +27,6 @@ export function toOutRef(utxo: UTxO): OutRef {
   return { txHash: utxo.txHash, outputIndex: utxo.outputIndex };
 }
 
-function getNetwork(lucid: LucidEvolution): Network {
-  const network = lucid.config().network;
-  if (!network) throw new Error('Lucid network not configured');
-  return network;
-}
-
-/**
- * Resolve the iAsset state UTxO for a given asset name (e.g. "iUSD").
- * iAsset UTxOs sit at the iAsset validator address and hold the iAsset auth token.
- */
-export async function findIAsset(
-  lucid: LucidEvolution,
-  params: SystemParams,
-  assetName: string
-): Promise<IAssetOutput> {
-  const authAc = fromSystemParamsAsset(params.cdpParams.iAssetAuthToken);
-  const address = createScriptAddress(getNetwork(lucid), params.validatorHashes.iassetHash);
-  const utxos = await lucid.utxosAtWithUnit(address, assetClassToUnit(authAc));
-  const wantHex = fromText(assetName);
-  for (const utxo of utxos) {
-    try {
-      const datum = parseIAssetDatumOrThrow(getInlineDatumOrThrow(utxo));
-      if (toHex(datum.assetName) === wantHex) {
-        return { utxo, datum };
-      }
-    } catch {
-      // Skip UTxOs whose datum is not an iAsset datum.
-    }
-  }
-  throw new Error(`iAsset UTxO for ${assetName} not found`);
-}
-
-/**
- * Resolve the collateral-asset state UTxO for an (iAsset, collateral) pair.
- * Carries the price oracle reference (priceInfo), the interest oracle NFT, and
- * the collateral's extra decimals.
- */
-export async function findCollateralAsset(
-  lucid: LucidEvolution,
-  params: SystemParams,
-  assetName: string,
-  collateralAsset: AssetClass = ADA_COLLATERAL
-): Promise<CollateralAssetOutput> {
-  const authAc = fromSystemParamsAsset(params.cdpParams.collateralAssetAuthToken);
-  const address = createScriptAddress(getNetwork(lucid), params.validatorHashes.iassetHash);
-  const utxos = await lucid.utxosAtWithUnit(address, assetClassToUnit(authAc));
-  const wantHex = fromText(assetName);
-  for (const utxo of utxos) {
-    try {
-      const datum = parseCollateralAssetDatumOrThrow(getInlineDatumOrThrow(utxo));
-      if (
-        isSameAssetClass(datum.collateralAsset, collateralAsset) &&
-        toHex(datum.iasset) === wantHex
-      ) {
-        return { utxo, datum };
-      }
-    } catch {
-      // Skip UTxOs whose datum is not a collateral-asset datum.
-    }
-  }
-  throw new Error(`Collateral-asset UTxO for ${assetName} not found`);
-}
-
 /**
  * Resolve the interest oracle OutRef for a collateral asset. The interest oracle
  * NFT is referenced by the collateral-asset datum.
@@ -116,8 +35,7 @@ export async function findInterestOracleOref(
   lucid: LucidEvolution,
   collateralAsset: CollateralAssetOutput
 ): Promise<OutRef> {
-  const utxo = await lucid.utxoByUnit(assetClassToUnit(collateralAsset.datum.interestOracleNft));
-  return toOutRef(utxo);
+  return findInterestOracle(lucid, collateralAsset.datum.interestOracleNft);
 }
 
 /**
@@ -144,126 +62,62 @@ export async function findPriceOracleOref(
   return undefined;
 }
 
-/** Find a CDP creator OutRef (factory UTxO used when opening a CDP). */
-export async function findCdpCreatorOref(
-  lucid: LucidEvolution,
-  params: SystemParams
-): Promise<OutRef> {
-  const nftAc = fromSystemParamsAsset(params.cdpCreatorParams.cdpCreatorNft);
-  const address = createScriptAddress(getNetwork(lucid), params.validatorHashes.cdpCreatorHash);
-  const utxos = await lucid.utxosAtWithUnit(address, assetClassToUnit(nftAc));
-  if (utxos.length === 0) throw new Error('No CDP creator UTxO found');
-  return toOutRef(utxos[0]);
-}
-
 /**
- * Find a non-admin interest collector OutRef. Admin collectors (holding the
- * multisig UTxO NFT) are excluded.
+ * Find all open ROB position UTxOs for a given iAsset, paired with their parsed
+ * datums.
+ *
+ * The positions cannot be found by scanning one address. A ROB position sits at
+ * the ROB script with the *owner's* staking credential, so the positions are
+ * spread over as many addresses as there are owners, and they carry no auth
+ * token to query by. Scanning the enterprise script address finds only the few
+ * positions opened without a staking credential.
+ *
+ * So the indexer's order book says where to look, and the chain says what is
+ * there: every listed UTxO is fetched from the provider (which drops spent
+ * outputs) and kept only if it sits at the ROB script and its datum parses as a
+ * ROB position for this iAsset. A stale or wrong indexer entry is skipped, never
+ * passed to the transaction builder.
  */
-export async function findInterestCollectorOref(
-  lucid: LucidEvolution,
-  params: SystemParams
-): Promise<OutRef> {
-  const multisigNft = fromSystemParamsAsset(params.interestCollectionParams.multisigUtxoNft);
-  const address = createScriptAddress(
-    getNetwork(lucid),
-    params.validatorHashes.interestCollectionHash
-  );
-  const utxos = await lucid.utxosAt(address);
-  const nonAdmin = utxos.filter((utxo) => assetClassValueOf(utxo.assets, multisigNft) === 0n);
-  if (nonAdmin.length === 0) throw new Error('No non-admin interest collector UTxO found');
-  return toOutRef(nonAdmin[0]);
-}
-
-/** Find the stability pool state UTxO for a given iAsset. */
-export async function findStabilityPool(
-  lucid: LucidEvolution,
-  params: SystemParams,
-  assetName: string
-): Promise<{ utxo: UTxO; datum: StabilityPoolContent }> {
-  const spToken = fromSystemParamsAsset(params.stabilityPoolParams.stabilityPoolToken);
-  const address = createScriptAddress(getNetwork(lucid), params.validatorHashes.stabilityPoolHash);
-  const utxos = await lucid.utxosAtWithUnit(address, assetClassToUnit(spToken));
-  const wantHex = fromText(assetName);
-  for (const utxo of utxos) {
-    try {
-      const datum = parseStabilityPoolDatumOrThrow(getInlineDatumOrThrow(utxo));
-      if (toHex(datum.iasset) === wantHex) {
-        return { utxo, datum };
-      }
-    } catch {
-      // Skip UTxOs that are not stability pool state datums.
-    }
-  }
-  throw new Error(`Stability pool UTxO for ${assetName} not found`);
-}
-
-/** Find the governance state UTxO (holds the gov NFT). */
-export async function findGov(
-  lucid: LucidEvolution,
-  params: SystemParams
-): Promise<{ utxo: UTxO; datum: GovDatum }> {
-  const govNft = fromSystemParamsAsset(params.govParams.govNFT);
-  const address = createScriptAddress(getNetwork(lucid), params.validatorHashes.govHash);
-  const utxos = await lucid.utxosAtWithUnit(address, assetClassToUnit(govNft));
-  for (const utxo of utxos) {
-    try {
-      const datum = parseGovDatumOrThrow(getInlineDatumOrThrow(utxo));
-      return { utxo, datum };
-    } catch {
-      // Skip non-gov datums.
-    }
-  }
-  throw new Error('Governance UTxO not found');
-}
-
-/** Find all ROB position UTxOs for a given iAsset, paired with their parsed datums. */
 export async function findAllRobs(
   lucid: LucidEvolution,
   params: SystemParams,
   assetName: string
 ): Promise<[UTxO, RobDatum][]> {
-  const address = createScriptAddress(getNetwork(lucid), params.validatorHashes.robHash);
-  const utxos = await lucid.utxosAt(address);
+  const response = await getIndexerClient().get('/v3/order-book');
+  if (!Array.isArray(response.data)) {
+    throw new Error('Unexpected order-book response from the indexer');
+  }
+  const entries = response.data as Array<{
+    iasset?: unknown;
+    outputHash?: unknown;
+    outputIndex?: unknown;
+  }>;
+
+  const orefs: OutRef[] = [];
+  for (const entry of entries) {
+    if (
+      entry.iasset === assetName &&
+      typeof entry.outputHash === 'string' &&
+      typeof entry.outputIndex === 'number'
+    ) {
+      orefs.push({ txHash: entry.outputHash, outputIndex: entry.outputIndex });
+    }
+  }
+  if (orefs.length === 0) return [];
+
+  const utxos = await lucid.utxosByOutRef(orefs);
   const wantHex = fromText(assetName);
   const result: [UTxO, RobDatum][] = [];
   for (const utxo of utxos) {
     try {
+      if (paymentCredentialOf(utxo.address).hash !== params.validatorHashes.robHash) continue;
       const datum = parseRobDatumOrThrow(getInlineDatumOrThrow(utxo));
       if (toHex(datum.iasset) === wantHex) {
         result.push([utxo, datum]);
       }
     } catch {
-      // Skip non-ROB datums.
+      // Skip anything the indexer listed that is not a ROB position on-chain.
     }
   }
   return result;
-}
-
-/** Find the epoch-to-scale-to-sum snapshot OutRefs for a given iAsset's stability pool. */
-export async function findE2s2sSnapshotOrefs(
-  lucid: LucidEvolution,
-  params: SystemParams,
-  assetName: string
-): Promise<OutRef[]> {
-  const snapshotToken = fromSystemParamsAsset(
-    params.stabilityPoolParams.snapshotEpochToScaleToSumToken
-  );
-  const utxos = await lucid.utxosAtWithUnit(
-    mkStabilityPoolAddr(lucid, params),
-    assetClassToUnit(snapshotToken)
-  );
-  const wantHex = fromText(assetName);
-  const orefs: OutRef[] = [];
-  for (const utxo of utxos) {
-    try {
-      const datum = parseSnapshotEpochToScaleToSumDatumOrThrow(getInlineDatumOrThrow(utxo));
-      if (toHex(datum.iasset) === wantHex) {
-        orefs.push(toOutRef(utxo));
-      }
-    } catch {
-      // Skip non-snapshot datums.
-    }
-  }
-  return orefs;
 }
