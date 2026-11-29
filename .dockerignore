@@ -2,7 +2,6 @@
 # Everything the image needs is built from source inside the Dockerfile.
 node_modules
 dist
-.smithery
 .git
 .github
 .claude

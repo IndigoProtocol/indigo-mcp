@@ -1,6 +1,5 @@
 # Indigo MCP
 
-[![Smithery](https://smithery.ai/badge/@indigoprotocol/indigo-mcp)](https://smithery.ai/server/@indigoprotocol/indigo-mcp)
 [![npm downloads](https://img.shields.io/npm/dm/@indigoprotocol/indigo-mcp)](https://www.npmjs.com/package/@indigoprotocol/indigo-mcp)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/IndigoProtocol/indigo-mcp)
 
@@ -528,17 +527,19 @@ When connected to an LLM agent, you can ask natural language questions like:
 
 ## Distribution
 
-The server is published to three places, and they are not the same artifact.
+The server is published to two places, and they are not the same artifact.
 
 | Target | Built by | Output | Published by |
 |---|---|---|---|
 | npm — `@indigoprotocol/indigo-mcp` | `scripts/build.sh` | `dist/` | CI, on a `v*` tag |
 | [MCP Registry](https://registry.modelcontextprotocol.io) — `io.github.IndigoProtocol/indigo-mcp` | `server.json` | metadata only | CI, on a `v*` tag (GitHub OIDC — no token) |
-| [Smithery](https://smithery.ai/server/@indigoprotocol/indigo-mcp) | `scripts/smithery-build.sh` | `.smithery/stdio/server.mcpb` | `pnpm smithery:publish`, manually |
 
-The container image (`Dockerfile`) builds from source and is used by Fly and any
-other container host. It does **not** consume `.smithery/` output — that path is
-Smithery-specific.
+The container image (`Dockerfile`) builds from source with the same
+`scripts/build.sh` and is used by Fly and any other container host.
+
+The bundle leaves `undici`, `libsodium-sumo` and `libsodium-wrappers-sumo`
+external, so they must stay in `dependencies`: without them neither the npm
+package nor the container image can start.
 
 ### Cutting a release
 
@@ -547,7 +548,7 @@ Smithery-specific.
 3. CI publishes to npm, then to the MCP Registry (the registry verifies ownership
    via the package's `mcpName` field, so npm has to go first)
 4. Verify against the registry, not the workflow: `npm view @indigoprotocol/indigo-mcp version`
-5. `fly deploy` for the hosted HTTP endpoint, and `pnpm smithery:publish` for Smithery
+5. `fly deploy` for the hosted HTTP endpoint
 
 ## Development
 
