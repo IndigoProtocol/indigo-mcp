@@ -485,9 +485,15 @@ For any client that supports MCP over stdio, point it to the `npx @indigoprotoco
 
 | Tool                     | Description                                                   | Parameters                                  |
 | ------------------------ | ------------------------------------------------------------ | ------------------------------------------- |
-| `get_stableswap_pool`    | Get the stableswap pool state for an (iAsset, collateral)    | `asset`                                     |
-| `create_stableswap_order`| Build a tx to swap collateral↔iAsset via the stableswap pool | `address`, `asset`, `amount`, `minting`     |
+| `get_stableswap_pool`    | Get the stableswap pool state for an (iAsset, collateral)    | `asset`, `collateralAsset?`                 |
+| `create_stableswap_order`| Build a tx to swap collateral↔iAsset via the stableswap pool | `address`, `asset`, `amount`, `minting`, `collateralAsset?` |
 | `cancel_stableswap_order`| Build a tx to cancel a stableswap order                      | `address`, `orderTxHash`, `orderOutputIndex`|
+
+A stableswap pool is identified by its iAsset and its collateral, which is a stablecoin
+rather than ADA. `collateralAsset` takes the token name (`USDA`, `USDM`, …) or
+`<policyId>.<assetNameHex>`. It can be left out when the iAsset has a single pool; when it
+has several, the error lists the choices. `get_stableswap_pool` also reports whether minting
+and redemption are enabled and the minimum order amounts.
 
 ## Environment Variables
 
