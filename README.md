@@ -1,6 +1,5 @@
 # Indigo MCP
 
-[![Smithery](https://smithery.ai/badge/@indigoprotocol/indigo-mcp)](https://smithery.ai/server/@indigoprotocol/indigo-mcp)
 [![npm downloads](https://img.shields.io/npm/dm/@indigoprotocol/indigo-mcp)](https://www.npmjs.com/package/@indigoprotocol/indigo-mcp)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/IndigoProtocol/indigo-mcp)
 
@@ -528,26 +527,72 @@ When connected to an LLM agent, you can ask natural language questions like:
 
 ## Distribution
 
-The server is published to three places, and they are not the same artifact.
+The server is published to two places, and they are not the same artifact.
 
 | Target | Built by | Output | Published by |
 |---|---|---|---|
 | npm — `@indigoprotocol/indigo-mcp` | `scripts/build.sh` | `dist/` | CI, on a `v*` tag |
 | [MCP Registry](https://registry.modelcontextprotocol.io) — `io.github.IndigoProtocol/indigo-mcp` | `server.json` | metadata only | CI, on a `v*` tag (GitHub OIDC — no token) |
-| [Smithery](https://smithery.ai/server/@indigoprotocol/indigo-mcp) | `scripts/smithery-build.sh` | `.smithery/stdio/server.mcpb` | `pnpm smithery:publish`, manually |
 
-The container image (`Dockerfile`) builds from source and is used by Fly and any
-other container host. It does **not** consume `.smithery/` output — that path is
-Smithery-specific.
+The container image (`Dockerfile`) builds from source with the same
+`scripts/build.sh` and is used by Fly and any other container host.
+
+The bundle leaves `undici`, `libsodium-sumo` and `libsodium-wrappers-sumo`
+external, so they must stay in `dependencies`: without them neither the npm
+package nor the container image can start.
 
 ### Cutting a release
 
-1. Merge the version bump (`package.json`; `SERVER_VERSION` is read from it)
-2. `git tag vX.Y.Z && git push origin vX.Y.Z`
-3. CI publishes to npm, then to the MCP Registry (the registry verifies ownership
+**Test from an up-to-date `main` before bumping the version.**
+
+1. Install and run every check:
+
+   ```bash
+   pnpm install --frozen-lockfile --ignore-scripts
+   pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build
+   ```
+
+2. Start the packed tarball from an empty folder. CI builds the bundle but never
+   starts it, so this is the only check that catches a missing runtime dependency
+   or a WASM file copied from the wrong package. Running `node dist/index.js`
+   inside the repo is not enough: the repo's `node_modules` hides both problems.
+
+   ```bash
+   npm pack
+   mkdir /tmp/indigo-smoke && cd /tmp/indigo-smoke && npm init -y
+   npm install /path/to/indigoprotocol-indigo-mcp-X.Y.Z.tgz
+   echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+     | node node_modules/@indigoprotocol/indigo-mcp/dist/index.js
+   ```
+
+   It must print an `initialize` result, not a stack trace.
+
+3. With `BLOCKFROST_API_KEY` set, build one transaction per write-tool family
+   against mainnet (`open_cdp` for each iAsset, then one each of the mint,
+   stability pool, staking, ROB, stableswap and leverage tools). The tools return
+   unsigned CBOR, so nothing is submitted. Do this whenever the SDK, lucid or the
+   system params URL changed.
+
+4. If the `Dockerfile` or the dependencies changed, check the image Fly will build:
+
+   ```bash
+   docker build -t indigo-mcp:rc . && docker run --rm -p 3000:3000 indigo-mcp:rc
+   curl -s localhost:3000/health
+   ```
+
+**Release.**
+
+5. Merge the version bump: `version` in `package.json` (`SERVER_VERSION` is read
+   from it) and both `version` fields in `server.json`
+6. Tag the merge commit on `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`
+7. CI publishes to npm, then to the MCP Registry (the registry verifies ownership
    via the package's `mcpName` field, so npm has to go first)
-4. Verify against the registry, not the workflow: `npm view @indigoprotocol/indigo-mcp version`
-5. `fly deploy` for the hosted HTTP endpoint, and `pnpm smithery:publish` for Smithery
+8. Verify against the registry, not the workflow:
+   `npm view @indigoprotocol/indigo-mcp version`, then repeat step 2 installing
+   `@indigoprotocol/indigo-mcp@X.Y.Z` from npm instead of the tarball
+9. `fly deploy` for the hosted HTTP endpoint, then confirm
+   `curl -s https://indigo-mcp.fly.dev/health` reports the new version
+10. `gh release create vX.Y.Z --generate-notes`
 
 ## Development
 

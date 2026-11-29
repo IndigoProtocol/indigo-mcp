@@ -1,12 +1,5 @@
 # Builds the server from source, so the image depends on nothing but this repo.
-#
-# Note for anyone tracing artifacts: this is one of three build outputs and they
-# are not interchangeable.
-#   scripts/build.sh          -> dist/            (npm package, this image, Fly)
-#   scripts/smithery-build.sh -> .smithery/stdio/ (MCPB bundle for `smithery mcp publish`)
-#   `npx smithery build`      -> .smithery/hosted/ (Smithery's own hosted runtime)
-# This Dockerfile previously copied from .smithery/hosted/, which nothing in the
-# repo produces, so every container build failed on a missing file.
+# scripts/build.sh produces dist/, the same output the npm package ships.
 
 FROM node:22-slim AS build
 

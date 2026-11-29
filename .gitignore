@@ -8,8 +8,6 @@ coverage/
 .DS_Store
 .idea/
 .vscode/
-.smithery/stdio/
-.smithery/hosted/
 .wrangler/
 indigo-mcp-darwin-arm64
 indigo-mcp-*

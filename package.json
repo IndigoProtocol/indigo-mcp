@@ -32,9 +32,7 @@
     "format": "prettier --write \"src/**/*.{ts,js,json,md}\"",
     "format:check": "prettier --check \"src/**/*.{ts,js,json,md}\"",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "smithery:build": "bash scripts/smithery-build.sh",
-    "smithery:publish": "bash scripts/smithery-build.sh && npx smithery mcp publish --name indigoprotocol/indigo-mcp --from-build .smithery/stdio"
+    "test:watch": "vitest"
   },
   "engines": {
     "node": ">=20"
@@ -69,5 +67,10 @@
     "typescript": "^5.9.2",
     "vitest": "^4.0.18",
     "zod": "^3.25.76"
+  },
+  "dependencies": {
+    "libsodium-sumo": "^0.7.16",
+    "libsodium-wrappers-sumo": "^0.7.16",
+    "undici": "^7.24.5"
   }
 }
