@@ -45,7 +45,11 @@ export function registerLeverageCdpTools(server: McpServer): void {
             ]);
 
             if (allRobs.length === 0) {
-              throw new Error('No ROB positions found on-chain for this iAsset');
+              throw new Error(
+                `No open ROB positions for ${asset}. A leveraged CDP mints ${asset} and ` +
+                  'immediately redeems it against existing order-book positions, so at least ' +
+                  'one has to be live.'
+              );
             }
 
             const [priceSource, interestOracleOref] = await Promise.all([
