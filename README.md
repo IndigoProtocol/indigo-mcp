@@ -531,8 +531,14 @@ The server is published to two places, and they are not the same artifact.
 
 | Target | Built by | Output | Published by |
 |---|---|---|---|
-| npm — `@indigoprotocol/indigo-mcp` | `scripts/build.sh` | `dist/` | CI, on a `v*` tag |
+| npm — `@indigoprotocol/indigo-mcp` | `scripts/build.sh` | `dist/` | CI, on a `v*` tag (npm trusted publishing, GitHub OIDC — no token) |
 | [MCP Registry](https://registry.modelcontextprotocol.io) — `io.github.IndigoProtocol/indigo-mcp` | `server.json` | metadata only | CI, on a `v*` tag (GitHub OIDC — no token) |
+
+The npm publish uses no stored secret. The package's trusted publisher is set on
+npmjs.com (package Settings, Trusted publishing, GitHub Actions) to organization
+`IndigoProtocol`, repository `indigo-mcp`, workflow `ci.yml`, no environment, with
+`npm publish` allowed. If a tag's publish job fails with an authentication error,
+check that configuration first.
 
 The container image (`Dockerfile`) builds from source with the same
 `scripts/build.sh` and is used by Fly and any other container host.
