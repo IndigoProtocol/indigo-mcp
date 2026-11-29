@@ -52,13 +52,23 @@ jobs:
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
 
+    # npm trusted publishing: the job authenticates to npm with a short-lived
+    # GitHub OIDC identity, so no NPM_TOKEN secret is stored or used. The
+    # trusted publisher is configured on npmjs.com for this repository and
+    # this workflow file (ci.yml).
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Use Node.js 22.x
+      # Trusted publishing needs npm >= 11.5.1. Node 24 bundles npm 11;
+      # Node 22 bundles npm 10, which cannot do the OIDC exchange.
+      - name: Use Node.js 24.x
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           registry-url: https://registry.npmjs.org/
 
       - name: Install pnpm
@@ -75,8 +85,6 @@ jobs:
 
       - name: Publish to npm
         run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   publish-registry:
     # Runs after the npm publish: the MCP Registry verifies ownership by
