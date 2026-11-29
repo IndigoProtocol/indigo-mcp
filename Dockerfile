@@ -1,7 +1,7 @@
 # Builds the server from source, so the image depends on nothing but this repo.
 # scripts/build.sh produces dist/, the same output the npm package ships.
 
-FROM node:22-slim AS build
+FROM node:22.23.4-slim AS build
 
 WORKDIR /app
 RUN npm install -g pnpm@10
@@ -18,7 +18,7 @@ COPY src ./src
 # files the Cardano libraries load at runtime into dist/.
 RUN pnpm build
 
-FROM node:22-slim AS runtime
+FROM node:22.23.4-slim AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production
