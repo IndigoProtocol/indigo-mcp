@@ -108,6 +108,30 @@ jobs:
           mv server.tmp server.json
           cat server.json
 
+      # `npm publish` returns before the version is served: npm processes the
+      # upload for a few minutes first (about 3-5 on the 0.5.0 and 0.5.1
+      # releases). Publishing to the registry in that window fails with
+      # "version ... was not found (status: 404)", so wait for npm to serve it.
+      - name: Wait for npm to serve the version
+        timeout-minutes: 20
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          NAME=$(jq -r .name package.json)
+          URL="https://registry.npmjs.org/${NAME/\//%2F}/$VERSION"
+          for attempt in $(seq 1 60); do
+            served=$(curl -fsS --max-time 15 "$URL" 2>/dev/null | jq -r '.version // empty' || true)
+            if [ "$served" = "$VERSION" ]; then
+              echo "npm serves $NAME@$VERSION (check $attempt)"
+              # The registry may read npm through a different cache edge.
+              sleep 30
+              exit 0
+            fi
+            echo "npm does not serve $NAME@$VERSION yet (check $attempt), retrying in 15s"
+            sleep 15
+          done
+          echo "::error::npm did not serve $NAME@$VERSION within 15 minutes"
+          exit 1
+
       - name: Install mcp-publisher
         run: |
           curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
