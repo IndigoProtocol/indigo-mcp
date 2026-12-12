@@ -91,7 +91,7 @@ npx @indigoprotocol/indigo-mcp setup
 This will:
 
 1. Ask which client you're using (Claude Desktop, Claude Code, Cursor, Windsurf)
-2. Prompt for your Blockfrost API key
+2. Prompt for your chain API key and, optionally, your provider's API base URL
 3. Automatically update your config file
 
 ### Manual Installation
@@ -115,7 +115,10 @@ dependency on any external build step:
 
 ```bash
 docker build -t indigo-mcp .
-docker run -p 3000:3000 -e BLOCKFROST_API_KEY=your-key indigo-mcp
+docker run -p 3000:3000 \
+  -e CHAIN_API_KEY=your-chain-api-key \
+  -e CHAIN_API_ENDPOINT=https://your-chain-api-endpoint \
+  indigo-mcp
 ```
 
 It runs the HTTP transport on port 3000 (`MCP_TRANSPORT=http` is baked in), which
@@ -142,7 +145,11 @@ is accepted as an alias for `PORT`).
 
 ## Configuration
 
-> **Note:** `BLOCKFROST_API_KEY` is required for write operations (transaction building). Read-only tools work without it. Get a free key at [blockfrost.io](https://blockfrost.io/).
+> **Note:** The write tools, and the four read tools that query the chain directly
+> (`get_oracle_price`, `get_pyth_price`, `get_interest_oracle`, `get_stableswap_pool`), need a
+> chain API: set `CHAIN_API_KEY` and `CHAIN_API_ENDPOINT` for any Blockfrost-compatible provider.
+> All other tools work without them.
+> See [Chain provider](#chain-provider).
 
 ### Claude Desktop
 
@@ -166,7 +173,8 @@ notepad "$env:APPDATA\Claude\claude_desktop_config.json"
       "args": ["-y", "@indigoprotocol/indigo-mcp"],
       "env": {
         "INDEXER_URL": "https://analytics.indigoprotocol.io/api",
-        "BLOCKFROST_API_KEY": "your-blockfrost-project-id"
+        "CHAIN_API_KEY": "your-chain-api-key",
+        "CHAIN_API_ENDPOINT": "https://your-chain-api-endpoint"
       }
     }
   }
@@ -186,7 +194,8 @@ If you use nvm and have multiple Node versions, you may need to specify the full
       "env": {
         "PATH": "/Users/YOUR_USERNAME/.nvm/versions/node/v22.22.0/bin:/usr/local/bin:/usr/bin:/bin",
         "INDEXER_URL": "https://analytics.indigoprotocol.io/api",
-        "BLOCKFROST_API_KEY": "your-blockfrost-project-id"
+        "CHAIN_API_KEY": "your-chain-api-key",
+        "CHAIN_API_ENDPOINT": "https://your-chain-api-endpoint"
       }
     }
   }
@@ -211,7 +220,8 @@ nano ~/.claude/settings.json
       "args": ["-y", "@indigoprotocol/indigo-mcp"],
       "env": {
         "INDEXER_URL": "https://analytics.indigoprotocol.io/api",
-        "BLOCKFROST_API_KEY": "your-blockfrost-project-id"
+        "CHAIN_API_KEY": "your-chain-api-key",
+        "CHAIN_API_ENDPOINT": "https://your-chain-api-endpoint"
       }
     }
   }
@@ -230,7 +240,8 @@ Add to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (project-level):
       "args": ["-y", "@indigoprotocol/indigo-mcp"],
       "env": {
         "INDEXER_URL": "https://analytics.indigoprotocol.io/api",
-        "BLOCKFROST_API_KEY": "your-blockfrost-project-id"
+        "CHAIN_API_KEY": "your-chain-api-key",
+        "CHAIN_API_ENDPOINT": "https://your-chain-api-endpoint"
       }
     }
   }
@@ -249,7 +260,8 @@ Add to `~/.codeium/windsurf/mcp_config.json`:
       "args": ["-y", "@indigoprotocol/indigo-mcp"],
       "env": {
         "INDEXER_URL": "https://analytics.indigoprotocol.io/api",
-        "BLOCKFROST_API_KEY": "your-blockfrost-project-id"
+        "CHAIN_API_KEY": "your-chain-api-key",
+        "CHAIN_API_ENDPOINT": "https://your-chain-api-endpoint"
       }
     }
   }
@@ -277,7 +289,8 @@ For full Cardano DeFi capabilities, use both Indigo MCP and [Cardano MCP](https:
       "command": "npx",
       "args": ["-y", "@indigoprotocol/indigo-mcp"],
       "env": {
-        "BLOCKFROST_API_KEY": "your-blockfrost-project-id"
+        "CHAIN_API_KEY": "your-chain-api-key",
+        "CHAIN_API_ENDPOINT": "https://your-chain-api-endpoint"
       }
     },
     "cardano": {
@@ -298,7 +311,8 @@ Run the server directly via stdio:
 
 ```bash
 INDEXER_URL=https://analytics.indigoprotocol.io/api \
-BLOCKFROST_API_KEY=your-blockfrost-project-id \
+CHAIN_API_KEY=your-chain-api-key \
+CHAIN_API_ENDPOINT=https://your-chain-api-endpoint \
 npx @indigoprotocol/indigo-mcp
 ```
 
@@ -500,8 +514,10 @@ and redemption are enabled and the minimum order amounts.
 | Variable               | Required      | Default                                      | Description                                                 |
 | ---------------------- | ------------- | -------------------------------------------- | ----------------------------------------------------------- |
 | `INDEXER_URL`          | No            | `https://analytics.indigoprotocol.io/api` | Indigo analytics API base URL                               |
-| `BLOCKFROST_API_KEY`   | For write ops | —                                            | Blockfrost project ID for transaction building              |
-| `CARDANO_NETWORK`      | No            | `mainnet`                                    | Cardano network: `mainnet`, `preprod`, or `preview`         |
+| `CHAIN_API_KEY`        | For chain access | —                                     | API key for your chain provider                             |
+| `CHAIN_API_ENDPOINT`   | Unless Blockfrost | Blockfrost                           | Base URL of your Blockfrost-compatible chain API            |
+| `BLOCKFROST_API_KEY`   | No            | —                                            | Legacy name for `CHAIN_API_KEY`, read when that is unset    |
+| `CARDANO_NETWORK`      | No            | `mainnet`                                    | `mainnet`, `preprod` or `preview`; must match the endpoint  |
 | `MCP_TRANSPORT`        | No            | `stdio`                                      | Transport mode: `stdio` or `http`                           |
 | `PORT`                 | No            | `3000`                                       | HTTP server port (only used when `MCP_TRANSPORT=http`); `MCP_PORT` is accepted as an alias |
 | `HOST`                 | No            | `0.0.0.0`                                    | HTTP bind address (only used when `MCP_TRANSPORT=http`); set `127.0.0.1` to bind locally only |
@@ -509,6 +525,32 @@ and redemption are enabled and the minimum order amounts.
 | `PAYMENT_SERVER`       | No            | `https://mcp.openmm.io`                      | Settlement worker / proxy URL                               |
 | `X402_TESTNET`         | No            | `false`                                      | Use Base Sepolia testnet                                    |
 | `X402_FACILITATOR_URL` | No            | —                                            | Fallback facilitator (used only when `PAYMENT_SERVER` unset) |
+
+### Chain provider
+
+Transactions and on-chain reads go through any provider that serves the Blockfrost API. Set its
+key and base URL:
+
+```bash
+CHAIN_API_KEY=your-chain-api-key
+CHAIN_API_ENDPOINT=https://your-chain-api-endpoint
+```
+
+`CARDANO_NETWORK` (default `mainnet`) must name the same network as the endpoint.
+
+Blockfrost's hosted API shuts down on **31 January 2027**: switch provider before then by
+setting the two variables above.
+
+#### Example: Demeter
+
+[Demeter](https://demeter.run) serves the Blockfrost API and has a free tier.
+
+```bash
+CHAIN_API_KEY=your-demeter-api-key
+CHAIN_API_ENDPOINT=https://cardano-mainnet.blockfrost-m1.dmtr.host/api/v0
+```
+
+In a client config, the same two values go in the `indigo` server's `env` block.
 
 ## Example Queries
 
@@ -579,7 +621,7 @@ package nor the container image can start.
 
    It must print an `initialize` result, not a stack trace.
 
-3. With `BLOCKFROST_API_KEY` set, build one transaction per write-tool family
+3. With a chain provider configured, build one transaction per write-tool family
    against mainnet (`open_cdp` for each iAsset, then one each of the mint,
    stability pool, staking, ROB, stableswap and leverage tools). The tools return
    unsigned CBOR, so nothing is submitted. Do this whenever the SDK, lucid or the
@@ -677,7 +719,7 @@ src/
     ├── indexer-client.ts          # Axios client for Indigo analytics API
     ├── validators.ts              # Zod validators (AssetParam enum)
     ├── address.ts                 # Bech32 address → payment credential
-    ├── lucid-provider.ts          # Lucid + Blockfrost singleton provider
+    ├── lucid-provider.ts          # Lucid + chain provider singleton (Blockfrost-compatible)
     ├── sdk-config.ts              # SystemParams loader with cache
     └── tx-builder.ts              # Transaction builder → unsigned CBOR
 ```
@@ -771,7 +813,8 @@ Add the `env` block to whichever MCP config file your client uses:
       "args": ["-y", "@indigoprotocol/indigo-mcp"],
       "env": {
         "INDEXER_URL": "https://analytics.indigoprotocol.io/api",
-        "BLOCKFROST_API_KEY": "your-blockfrost-project-id",
+        "CHAIN_API_KEY": "your-chain-api-key",
+        "CHAIN_API_ENDPOINT": "https://your-chain-api-endpoint",
         "X402_PRIVATE_KEY": "0xYourPayerPrivateKey",
         "X402_TESTNET": "true"
       }
@@ -790,7 +833,8 @@ Add the `env` block to whichever MCP config file your client uses:
       "args": ["-y", "@indigoprotocol/indigo-mcp"],
       "env": {
         "INDEXER_URL": "https://analytics.indigoprotocol.io/api",
-        "BLOCKFROST_API_KEY": "your-blockfrost-project-id",
+        "CHAIN_API_KEY": "your-chain-api-key",
+        "CHAIN_API_ENDPOINT": "https://your-chain-api-endpoint",
         "X402_PRIVATE_KEY": "0xYourPayerPrivateKey",
         "X402_TESTNET": "true"
       }

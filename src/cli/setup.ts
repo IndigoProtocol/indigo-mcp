@@ -53,7 +53,13 @@ function detectNvmPath(): { isNvm: boolean; nodePath: string | null; npxPath: st
   return { isNvm: false, nodePath: null, npxPath: null };
 }
 
-function getIndigoServerConfig(): ServerConfig {
+/**
+ * Placeholders this wizard has written in place of a real key. Treated as
+ * "no key set" when a later run finds one still sitting there.
+ */
+const KEY_PLACEHOLDERS = new Set(['your-blockfrost-project-id', 'your-chain-api-key']);
+
+function getIndigoServerConfig(chainEnv: Record<string, string>): ServerConfig {
   const { isNvm, nodePath, npxPath } = detectNvmPath();
 
   if (isNvm && npxPath && nodePath) {
@@ -64,7 +70,7 @@ function getIndigoServerConfig(): ServerConfig {
       env: {
         PATH: `${nodePath}:/usr/local/bin:/usr/bin:/bin`,
         INDEXER_URL: 'https://analytics.indigoprotocol.io/api',
-        BLOCKFROST_API_KEY: '',
+        ...chainEnv,
       },
     };
   }
@@ -75,7 +81,7 @@ function getIndigoServerConfig(): ServerConfig {
     args: ['-y', '@indigoprotocol/indigo-mcp'],
     env: {
       INDEXER_URL: 'https://analytics.indigoprotocol.io/api',
-      BLOCKFROST_API_KEY: '',
+      ...chainEnv,
     },
   };
 }
@@ -173,11 +179,19 @@ async function main(): Promise<void> {
 
     console.log(`\n📁 Config file: ${configPath}`);
 
-    // Ask for Blockfrost API key
-    console.log('\n💡 Get a free Blockfrost API key at: https://blockfrost.io/');
-    const blockfrostKey = await question(
+    // Ask for the chain API key.
+    //
+    // Any provider serving the Blockfrost API will do. Blockfrost's own hosted
+    // service shuts down on 31 January 2027, so the endpoint is asked for too
+    // rather than assumed.
+    console.log('\n💡 Transactions and on-chain reads need a Cardano chain API key from any');
+    console.log('   Blockfrost-compatible provider:');
+    console.log('     • Demeter — free tier, https://demeter.run/');
+    console.log('     • Blockfrost — https://blockfrost.io/ (shuts down 31 January 2027)');
+    const chainKey = await question(rl, 'Enter your chain API key (or press Enter to skip): ');
+    const chainEndpoint = await question(
       rl,
-      'Enter your Blockfrost API key (or press Enter to skip): '
+      'Enter the API base URL (or press Enter for Blockfrost): '
     );
 
     // Read existing config
@@ -191,7 +205,13 @@ async function main(): Promise<void> {
     // Check for existing indigo config
     const existingServers = config.mcpServers as Record<string, Partial<ServerConfig>>;
     const existingIndigo = existingServers['indigo'];
-    const existingKey = existingIndigo?.env?.BLOCKFROST_API_KEY;
+    const existingEnv = existingIndigo?.env ?? {};
+
+    // Both names are still read by the server, and an older config will only
+    // have the Blockfrost one.
+    const existingKeyVar = existingEnv.CHAIN_API_KEY ? 'CHAIN_API_KEY' : 'BLOCKFROST_API_KEY';
+    const existingKey = existingEnv.CHAIN_API_KEY || existingEnv.BLOCKFROST_API_KEY;
+    const existingEndpoint = existingEnv.CHAIN_API_ENDPOINT;
 
     // Detect nvm and get appropriate config
     const { isNvm, nodePath } = detectNvmPath();
@@ -200,16 +220,30 @@ async function main(): Promise<void> {
       console.log('   Using full paths in config for compatibility.');
     }
 
-    // Add indigo server
-    const serverConfig = getIndigoServerConfig();
-    if (blockfrostKey) {
-      serverConfig.env = { ...serverConfig.env, BLOCKFROST_API_KEY: blockfrostKey };
-    } else if (existingKey && existingKey !== 'your-blockfrost-project-id') {
-      // Preserve existing key if user skipped
-      serverConfig.env = { ...serverConfig.env, BLOCKFROST_API_KEY: existingKey };
+    const chainEnv: Record<string, string> = {};
+    let keyVar = 'CHAIN_API_KEY';
+
+    if (chainKey) {
+      chainEnv.CHAIN_API_KEY = chainKey;
+    } else if (existingKey && !KEY_PLACEHOLDERS.has(existingKey)) {
+      // Preserve a key already in the config, under the name it was found:
+      // rewriting BLOCKFROST_API_KEY to the new name would silently break a
+      // downgrade to a server version that only reads the old one.
+      chainEnv[existingKeyVar] = existingKey;
+      keyVar = existingKeyVar;
     } else {
-      serverConfig.env = { ...serverConfig.env, BLOCKFROST_API_KEY: 'your-blockfrost-project-id' };
+      chainEnv.CHAIN_API_KEY = 'your-chain-api-key';
     }
+
+    // Only written when there is one: unset means the per-network Blockfrost
+    // defaults, which is what a Blockfrost user wants.
+    const endpoint = chainEndpoint || existingEndpoint;
+    if (endpoint) {
+      chainEnv.CHAIN_API_ENDPOINT = endpoint.replace(/\/+$/, '');
+    }
+
+    // Add indigo server
+    const serverConfig = getIndigoServerConfig(chainEnv);
 
     existingServers['indigo'] = serverConfig;
 
@@ -219,9 +253,20 @@ async function main(): Promise<void> {
     console.log(`\n✅ Added indigo server to ${selectedClient} config`);
     console.log(`   ${configPath}`);
 
-    if (!blockfrostKey) {
-      console.log('\n⚠️  Remember to add your Blockfrost API key to the config file.');
-      console.log('   Read-only tools work without it, but write operations require it.');
+    if (chainEnv.CHAIN_API_ENDPOINT) {
+      console.log(`   Chain API endpoint: ${chainEnv.CHAIN_API_ENDPOINT}`);
+    }
+
+    if (!chainKey && chainEnv.CHAIN_API_KEY === 'your-chain-api-key') {
+      console.log(`\n⚠️  Remember to add your chain API key as ${keyVar} in the config file.`);
+      console.log('   Transactions and on-chain reads need it; the other tools work without it.');
+    }
+
+    if (chainEnv.CHAIN_API_ENDPOINT && !process.env.CARDANO_NETWORK) {
+      console.log(
+        '\n💡 CARDANO_NETWORK still selects the network (default: mainnet) — set it in the'
+      );
+      console.log('   same env block if your endpoint is not mainnet.');
     }
 
     console.log(`\n🔄 Restart ${selectedClient} to activate the changes.\n`);
