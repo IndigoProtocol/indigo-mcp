@@ -9,6 +9,10 @@ primary_region = 'iad'
   INDEXER_URL = 'https://analytics.indigoprotocol.io/api'
   CARDANO_NETWORK = 'mainnet'
 
+  # Chain provider: the key is a secret (fly secrets set CHAIN_API_KEY=...); the
+  # endpoint is not, so it goes here. Unset, Blockfrost's host is used.
+  #   CHAIN_API_ENDPOINT = 'https://your-chain-api-endpoint'
+
 [http_service]
   internal_port = 3000
   force_https = true
