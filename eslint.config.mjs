@@ -2,6 +2,9 @@ import tseslint from '@typescript-eslint/eslint-plugin';
 import tsparser from '@typescript-eslint/parser';
 
 export default [
+  // Build output and coverage are generated; without this, `pnpm lint` after
+  // `pnpm build` lints the bundled dist/index.js.
+  { ignores: ['dist/**', 'coverage/**'] },
   {
     files: ['src/**/*.ts'],
     ignores: ['src/tests/**'],

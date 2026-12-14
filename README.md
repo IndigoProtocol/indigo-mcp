@@ -564,20 +564,18 @@ package nor the container image can start.
    pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build
    ```
 
-2. Start the packed tarball from an empty folder. CI builds the bundle but never
-   starts it, so this is the only check that catches a missing runtime dependency
-   or a WASM file copied from the wrong package. Running `node dist/index.js`
-   inside the repo is not enough: the repo's `node_modules` hides both problems.
+2. Start the packed tarball from an empty folder:
 
    ```bash
-   npm pack
-   mkdir /tmp/indigo-smoke && cd /tmp/indigo-smoke && npm init -y
-   npm install /path/to/indigoprotocol-indigo-mcp-X.Y.Z.tgz
-   echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
-     | node node_modules/@indigoprotocol/indigo-mcp/dist/index.js
+   pnpm smoke
    ```
 
-   It must print an `initialize` result, not a stack trace.
+   It packs the build, installs the tarball into an empty temporary folder,
+   starts the server with no keys set and checks that it answers `initialize`
+   and lists its tools. This is the check that catches a missing runtime
+   dependency or WASM file. Running `node dist/index.js` inside the repo is not
+   enough: the repo's `node_modules` hides both problems. CI runs it on every
+   pull request too (the `smoke` job).
 
 3. With `BLOCKFROST_API_KEY` set, build one transaction per write-tool family
    against mainnet (`open_cdp` for each iAsset, then one each of the mint,
@@ -600,41 +598,53 @@ package nor the container image can start.
 7. CI publishes to npm, then to the MCP Registry (the registry verifies ownership
    via the package's `mcpName` field, so npm has to go first)
 8. Verify against the registry, not the workflow:
-   `npm view @indigoprotocol/indigo-mcp version`, then repeat step 2 installing
-   `@indigoprotocol/indigo-mcp@X.Y.Z` from npm instead of the tarball
+   `npm view @indigoprotocol/indigo-mcp version`, then start the published
+   version from an empty folder; it must print an `initialize` result:
+
+   ```bash
+   cd "$(mktemp -d)"
+   echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+     | npx -y @indigoprotocol/indigo-mcp@X.Y.Z
+   ```
 9. `fly deploy` for the hosted HTTP endpoint, then confirm
    `curl -s https://indigo-mcp.fly.dev/health` reports the new version
 10. `gh release create vX.Y.Z --generate-notes`
 
 ## Development
 
+Before opening a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). It covers
+the checks a PR must pass and how we treat code written with AI agents.
+Conventions and known pitfalls for coding agents and newcomers are in
+[AGENTS.md](AGENTS.md) (Claude Code reads it through `CLAUDE.md`).
+
 ### Prerequisites
 
 - Node.js >= 22.23.4 (the Brotli decoder fix for CVE-2026-111497; the server refuses to start on older runtimes)
-- npm
+- pnpm 10 (the lockfile is `pnpm-lock.yaml`)
 
 ### Setup
 
 ```bash
 git clone https://github.com/IndigoProtocol/indigo-mcp.git
 cd indigo-mcp
-npm install
-npm run dev      # run with tsx (hot reload)
+pnpm install --frozen-lockfile
+pnpm dev         # run with tsx (hot reload)
 ```
 
 ### Scripts
 
 ```bash
-npm run build          # compile TypeScript
-npm run start          # run compiled server
-npm run dev            # run with tsx (hot reload)
-npm run typecheck      # type-check without emitting
-npm run lint           # eslint
-npm run lint:fix       # eslint --fix
-npm run format         # prettier
-npm run format:check   # prettier --check
-npm run test           # run tests
-npm run test:watch     # run tests in watch mode
+pnpm build          # bundle with esbuild and copy the WASM files (scripts/build.sh)
+pnpm start          # run compiled server
+pnpm dev            # run with tsx (hot reload)
+pnpm typecheck      # type-check without emitting
+pnpm lint           # eslint
+pnpm lint:fix       # eslint --fix
+pnpm format         # prettier
+pnpm format:check   # prettier --check
+pnpm test           # run tests
+pnpm test:watch     # run tests in watch mode
+pnpm smoke          # after build: pack, install the tarball in an empty folder, start it
 ```
 
 ### Project Structure
@@ -805,4 +815,4 @@ Add the `env` block to whichever MCP config file your client uses:
 
 ## License
 
-ISC
+MIT. See [LICENSE](LICENSE).
