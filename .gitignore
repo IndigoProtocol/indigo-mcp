@@ -11,3 +11,7 @@ coverage/
 .wrangler/
 indigo-mcp-darwin-arm64
 indigo-mcp-*
+
+# Claude Code: personal settings and session worktrees stay local
+.claude/settings.local.json
+.claude/worktrees/
